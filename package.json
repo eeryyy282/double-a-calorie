@@ -1,9 +1,10 @@
 {
   "name": "double-a-calorie",
   "version": "1.0.0",
-  "description": "<h1 align=\"center\">🥑 Double A Calorie (A2Bot)</h1>",
+  "description": "AI-powered WhatsApp calorie tracker built with Node.js, Baileys, and Google Gemini for chat-based meal logging.",
   "main": "index.js",
   "scripts": {
+    "start": "node index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
@@ -11,8 +12,8 @@
     "url": "git+https://github.com/eeryyy282/double-a-calorie.git"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Muhammad Juzairi Safitli",
+  "license": "MIT",
   "type": "commonjs",
   "bugs": {
     "url": "https://github.com/eeryyy282/double-a-calorie/issues"
@@ -22,7 +23,6 @@
     "@google/generative-ai": "^0.24.1",
     "@whiskeysockets/baileys": "^7.0.0-rc.9",
     "dotenv": "^16.4.5",
-    "fs": "^0.0.1-security",
     "qrcode-terminal": "^0.12.0"
   }
 }

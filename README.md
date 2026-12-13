@@ -1,80 +1,148 @@
-<p align="center">
-<img src="LogoA2Calorie.png" alt="A2Bot Logo" width="200">
-</p>
+# Double A Calorie (A2Bot)
 
-<h1 align="center">🥑 Double A Calorie (A2Bot)</h1>
+![Double A Calorie Logo](./LogoA2Calorie.png)
 
-<blockquote align="center">
-<p><strong>A2Bot</strong> is an AI-powered WhatsApp assistant that helps track daily calories automatically through natural conversation in group chats.</p>
-</blockquote>
+AI-powered WhatsApp calorie tracker built with Node.js, `@whiskeysockets/baileys`, and Google Gemini (`gemini-2.5-flash`) for conversational meal logging in direct and group chats.
 
-<p align="center">
-This project is built to facilitate diet tracking without the need to open a separate app. Simply chat "Ate fried rice", and the AI will estimate the calories for you.
-</p>
+Users onboard through a short chat flow to calculate a personalized daily calorie target, then log meals in everyday language (bot prompts and replies are in Bahasa Indonesia) without opening a separate tracking app.
 
-<hr>
+## Key Features
 
-<h2>✨ Key Features</h2>
-<ul>
-<li><strong>🧠 AI-Powered Tracking:</strong> Uses Google Gemini 2.5 Flash to recognize food types and estimate calories from everyday language.</li>
-<li><strong>💬 WhatsApp Integration:</strong> Runs directly in WhatsApp Groups or Personal Chats.</li>
-<li><strong>👥 Multi-User Support:</strong> Distinguishes tracking for each group member (e.g., You and your Partner).</li>
-<li><strong>📊 Real-time Database:</strong> Stores daily progress using a simple local JSON database.</li>
-<li><strong>🔒 Secure Configuration:</strong> Uses <code>.env</code> to protect your API keys (Security Best Practice).</li>
-<li><strong>⚡ Fast Response:</strong> Lightweight and fast using the <code>@whiskeysockets/baileys</code> library.</li>
-</ul>
+- **6-Step Interactive Onboarding (`handleOnboarding`):** First-time senders are guided through weight (`20-300 kg`), height (`50-250 cm`), age (`10-100`), gender (`L` or `P`), activity level (`jarang`, `sedang`, or `aktif`), and goal (`turun`, `jaga`, or `naik`) with range and option validation. All interaction is conversational and state-driven; there are no slash commands.
+- **Personalized Daily Target (`calculateTargetCalories`):** Calculates Basal Metabolic Rate (BMR) using the Mifflin-St Jeor equation (`10 * weight + 6.25 * height - 5 * age`, plus `5` for `L` or minus `161` for `P`), applies an activity multiplier (`1.2` for `jarang`, `1.55` for `sedang`, `1.725` for `aktif`), and adjusts TDEE by `-500 kcal` (`turun`), `0` (`jaga`), or `+300 kcal` (`naik`).
+- **Chat-Based Calorie Estimation (`msgToAIProcess`):** Sends free-text meal descriptions along with the user's profile and current intake to `gemini-2.5-flash` via `@google/generative-ai`. The model returns structured JSON (`calories_detected` and `response_message`) formatted for WhatsApp with bold meal/calorie figures, bullet points, a visual block progress bar (`🟩`/`⬜`), and a brief goal-aligned tip.
+- **Multi-User Support in Direct and Group Chats:** Keys each user record by `msg.key.participant || msg.key.remoteJid`, allowing multiple members in the same WhatsApp group to maintain separate profiles and calorie totals while ignoring self-sent (`fromMe`) and non-text messages.
+- **Local JSON Storage and Session Reconnection:** Persists user profiles and cumulative calorie totals in `database.json` and stores multi-file WhatsApp credentials in `auth_info_baileys/`. Reconnects automatically on transient disconnects and deletes `auth_info_baileys/` before reconnecting when `DisconnectReason.loggedOut` occurs. Note that `caloriesConsumedToday` accumulates in `database.json` and does not currently include an automated midnight reset job.
 
-<h2>🛠️ Technology Used</h2>
-<ul>
-<li><a href="https://nodejs.org/">Node.js</a> - Runtime environment.</li>
-<li><a href="https://github.com/WhiskeySockets/Baileys">Baileys</a> - WhatsApp Web API Library (Unofficial).</li>
-<li><a href="https://ai.google.dev/">Google Generative AI</a> - The brain behind calorie estimation.</li>
-<li><a href="https://www.npmjs.com/package/dotenv">Dotenv</a> - For managing environment variables securely.</li>
-</ul>
+## Architecture & Message Flow
 
-<h2>🚀 Installation & Running</h2>
-<p>Follow these steps to run the bot on your local computer or server.</p>
+The entire bot runs from [`index.js`](./index.js). On startup, it loads `API_KEY` from `.env`, initializes the `gemini-2.5-flash` model, ensures `database.json` exists, and opens a Baileys WhatsApp Web socket (`connectToWhatsApp`).
 
-<h3>Prerequisites</h3>
-<ol>
-<li>Node.js installed on your computer.</li>
-<li>API Key from <a href="https://aistudio.google.com/">Google AI Studio</a>.</li>
-</ol>
+```mermaid
+flowchart TD
+    A["Incoming WhatsApp messages.upsert"] --> B{"Valid text & not fromMe?"}
+    B -- "No" --> Z["Ignore event"]
+    B -- "Yes" --> C["Resolve senderId (participant || remoteJid)"]
+    C --> D["Read user record from database.json"]
+    D --> E{"User exists?"}
+    E -- "No" --> F["Create user (ASK_WEIGHT), save database.json, prompt weight"]
+    E -- "Yes" --> G{"onboardingStep !== DONE?"}
+    G -- "Yes" --> H["handleOnboarding() validates step; ASK_GOAL runs calculateTargetCalories()"]
+    H --> I["Save database.json and send next prompt or summary"]
+    G -- "No" --> J["Send composing presence"]
+    J --> K["Call Gemini (gemini-2.5-flash) via @google/generative-ai"]
+    K --> L["Strip code fences and parse JSON (calories_detected, response_message)"]
+    L --> M{"calories_detected > 0?"}
+    M -- "Yes" --> N["Add to caloriesConsumedToday, update lastActive, save database.json"]
+    M -- "No" --> O["Skip calorie increment"]
+    N --> P["Send response_message via sock.sendMessage"]
+    O --> P
+```
 
-<h3>Steps</h3>
+Runtime files created locally (ignored by Git):
 
-<p><strong>1. Clone Repository</strong></p>
-<pre><code>git clone https://github.com/eeryyy282/double-a-calorie.git
-cd double-a-calorie</code></pre>
+- `auth_info_baileys/`: Multi-file WhatsApp Web authentication state managed by Baileys.
+- `database.json`: Local JSON store with `{ "users": { "<senderId>": { ... } } }`.
 
-<p><strong>2. Install Dependencies</strong></p>
-<pre><code>npm install</code></pre>
+## Tech Stack
 
-<p><strong>3. Configure Environment Variables</strong></p>
-<p>Create a new file named <code>.env</code> in the root directory and add your API Key inside it. This keeps your key safe and out of the code.</p>
-<pre><code>API_KEY=your_actual_gemini_api_key_here</code></pre>
-<p><em>Note: The <code>.env</code> file is ignored by Git to prevent accidental leakage of your secrets.</em></p>
+| Category | Package / Technology |
+| --- | --- |
+| Runtime | Node.js `20+` (CommonJS, built-in `fs` and `path`) |
+| WhatsApp Client | `@whiskeysockets/baileys` (`^7.0.0-rc.9`) |
+| AI SDK & Model | `@google/generative-ai` (`^0.24.1`), `gemini-2.5-flash` |
+| Terminal QR Code | `qrcode-terminal` (`^0.12.0`) |
+| Configuration | `dotenv` (`^16.4.5`) |
+| Persistence | Local JSON file (`database.json`) |
 
-<p><strong>4. Run Bot</strong></p>
-<pre><code>node index.js</code></pre>
+## Prerequisites & Local Setup
 
-<p><strong>5. Scan QR Code</strong></p>
-<p>The terminal will display a QR Code. Open WhatsApp on your phone (a dedicated bot number is recommended), go to <strong>Linked Devices</strong>, and scan the QR code.</p>
+### Prerequisites
 
-<h2>📱 Usage</h2>
-<p>Once the bot is connected (<code>✅ A2Bot successfully connected!</code>), you can start using it immediately.</p>
+- **Node.js 20+** and **npm** (required by `@whiskeysockets/baileys`)
+- A **Google Gemini API key** from [Google AI Studio](https://aistudio.google.com/)
+- A **WhatsApp account** to link via QR code (a dedicated secondary number is recommended)
 
-<ol>
-<li><strong>Start:</strong> Send any message (e.g., "Hello") to the bot number. The bot will automatically create your profile with a default target.</li>
-<li><strong>Input Food:</strong>
-<ul>
-<li><em>"Lunch with chicken soup and half a portion of rice"</em></li>
-<li><em>"Just drank iced coffee with brown sugar"</em></li>
-<li><em>"Snacking on one fried banana"</em></li>
-</ul>
-</li>
-<li><strong>Response:</strong> A2Bot will reply with the calorie estimation and your remaining calorie allowance for the day.</li>
-</ol>
+### Setup Steps
 
-<h2>⚠️ Disclaimer</h2>
-<p>This project uses an Unofficial WhatsApp library (Baileys). Use wisely. There is a risk of the WhatsApp number being banned if used for spamming. Using a secondary number is recommended. Communication and UI messages use <strong>Bahasa Indonesia</strong>.</p>
+1. Clone the repository and install dependencies:
+
+   ```bash
+   git clone https://github.com/eeryyy282/double-a-calorie.git
+   cd double-a-calorie
+   npm install
+   ```
+
+2. Create a local `.env` file from `.env.example`:
+
+   ```bash
+   # macOS / Linux
+   cp .env.example .env
+   ```
+
+   ```powershell
+   # Windows PowerShell
+   Copy-Item .env.example .env
+   ```
+
+   Open `.env` and set your Gemini API key:
+
+   ```dotenv
+   API_KEY=your_google_gemini_api_key_here
+   ```
+
+   If `API_KEY` is missing or empty, `index.js` logs an error and exits immediately.
+
+3. Start the bot:
+
+   ```bash
+   npm start
+   ```
+
+4. Scan the QR code printed in your terminal using WhatsApp on your phone (**Linked Devices -> Link a Device**). Once connected, the terminal prints:
+
+   ```text
+   ✅ A2Bot Terhubung (Mode Personalisasi)
+   ```
+
+## Example Usage
+
+All bot prompts and replies are in **Bahasa Indonesia**.
+
+1. **First-time onboarding:** Send any message (for example, `Halo`) to the bot in a direct chat or group chat. `A2Bot` asks six questions in sequence:
+   - Weight in kg (e.g., `65`)
+   - Height in cm (e.g., `170`)
+   - Age in years (e.g., `24`)
+   - Gender (`L` or `P`)
+   - Activity level (`Jarang`, `Sedang`, or `Aktif`)
+   - Goal (`Turun`, `Jaga`, or `Naik`)
+
+   After the final answer, the bot calculates and saves your `dailyCalorieTarget` and replies with a summary (for example, `🎯 *Kebutuhan Kalori Harianmu:* 1920 kkal`).
+
+2. **Logging meals in chat:** Send natural-language messages describing what you ate or drank:
+   - `Makan nasi goreng dan telur dadar`
+   - `Minum es kopi susu gula aren`
+   - `Ngemil pisang goreng 2 potong`
+
+   `A2Bot` replies with an estimated calorie breakdown and updated progress:
+
+   ```text
+   🍽️ *Nasi Goreng* (~300 kkal)
+
+   📊 *Status Harian:*
+   1500 / 2000 kkal
+   🟩🟩🟩🟩⬜ 75%
+
+   💡 _Jangan lupa minum air ya!_
+   ```
+
+   Non-food messages return `calories_detected: 0` so your stored calorie total is not incremented.
+
+## Disclaimers
+
+- **Health & Nutrition Estimation:** Calorie figures and dietary suggestions are generated by Google Gemini (`gemini-2.5-flash`) from free-text descriptions. They are approximate estimates for casual tracking only and are not a substitute for professional medical or clinical nutrition advice.
+- **Unofficial WhatsApp Client:** This project uses `@whiskeysockets/baileys`, an unofficial WhatsApp Web API library. Use a secondary phone number and avoid bulk or automated spam messaging to reduce the risk of account restrictions.
+
+## License
+
+This project is licensed under the **MIT License**. See [`LICENSE`](./LICENSE) for details.

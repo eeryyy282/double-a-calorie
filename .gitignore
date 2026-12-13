@@ -1,4 +1,15 @@
+# Dependencies
 node_modules/
-auth_info_baileys/
+
+# Environment variables
 .env
+.env.local
+
+# WhatsApp Baileys session & local runtime data
+auth_info_baileys/
 database.json
+
+# IDE & OS artifacts
+.idea/
+*.iml
+.DS_Store
