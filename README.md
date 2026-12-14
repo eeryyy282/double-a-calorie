@@ -12,11 +12,12 @@ Users onboard through a short chat flow to calculate a personalized daily calori
 - **Personalized Daily Target (`calculateTargetCalories`):** Calculates Basal Metabolic Rate (BMR) using the Mifflin-St Jeor equation (`10 * weight + 6.25 * height - 5 * age`, plus `5` for `L` or minus `161` for `P`), applies an activity multiplier (`1.2` for `jarang`, `1.55` for `sedang`, `1.725` for `aktif`), and adjusts TDEE by `-500 kcal` (`turun`), `0` (`jaga`), or `+300 kcal` (`naik`).
 - **Chat-Based Calorie Estimation (`msgToAIProcess`):** Sends free-text meal descriptions along with the user's profile and current intake to `gemini-2.5-flash` via `@google/generative-ai`. The model returns structured JSON (`calories_detected` and `response_message`) formatted for WhatsApp with bold meal/calorie figures, bullet points, a visual block progress bar (`🟩`/`⬜`), and a brief goal-aligned tip.
 - **Multi-User Support in Direct and Group Chats:** Keys each user record by `msg.key.participant || msg.key.remoteJid`, allowing multiple members in the same WhatsApp group to maintain separate profiles and calorie totals while ignoring self-sent (`fromMe`) and non-text messages.
-- **Local JSON Storage and Session Reconnection:** Persists user profiles and cumulative calorie totals in `database.json` and stores multi-file WhatsApp credentials in `auth_info_baileys/`. Reconnects automatically on transient disconnects and deletes `auth_info_baileys/` before reconnecting when `DisconnectReason.loggedOut` occurs. Note that `caloriesConsumedToday` accumulates in `database.json` and does not currently include an automated midnight reset job.
+- **Automatic Daily Calorie Reset (`resetDailyCaloriesIfNeeded`):** Tracks each user's `lastResetDate` as a `YYYY-MM-DD` date in the `Asia/Jakarta` timezone. On the first incoming message of a new calendar day, `caloriesConsumedToday` resets to `0`, `lastResetDate` updates to the current date, and `database.json` is saved before calling Gemini.
+- **Local JSON Storage and Session Reconnection:** Persists user profiles and daily calorie totals in `database.json` and stores multi-file WhatsApp credentials in `auth_info_baileys/`. Reconnects automatically on transient disconnects and deletes `auth_info_baileys/` before reconnecting when `DisconnectReason.loggedOut` occurs.
 
 ## Architecture & Message Flow
 
-The entire bot runs from [`index.js`](./index.js). On startup, it loads `API_KEY` from `.env`, initializes the `gemini-2.5-flash` model, ensures `database.json` exists, and opens a Baileys WhatsApp Web socket (`connectToWhatsApp`).
+The bot entry point is [`index.js`](./index.js), while pure calorie target calculations and `Asia/Jakarta` daily reset logic live in [`src/calorie-utils.js`](./src/calorie-utils.js) with unit tests in [`test/calorie-utils.test.js`](./test/calorie-utils.test.js). On startup, `index.js` loads `API_KEY` from `.env`, initializes the `gemini-2.5-flash` model, ensures `database.json` exists, and opens a Baileys WhatsApp Web socket (`connectToWhatsApp`).
 
 ```mermaid
 flowchart TD
@@ -25,11 +26,14 @@ flowchart TD
     B -- "Yes" --> C["Resolve senderId (participant || remoteJid)"]
     C --> D["Read user record from database.json"]
     D --> E{"User exists?"}
-    E -- "No" --> F["Create user (ASK_WEIGHT), save database.json, prompt weight"]
+    E -- "No" --> F["Create user (ASK_WEIGHT, lastResetDate), save database.json, prompt weight"]
     E -- "Yes" --> G{"onboardingStep !== DONE?"}
     G -- "Yes" --> H["handleOnboarding() validates step; ASK_GOAL runs calculateTargetCalories()"]
     H --> I["Save database.json and send next prompt or summary"]
-    G -- "No" --> J["Send composing presence"]
+    G -- "No" --> R{"New Asia/Jakarta day? (resetDailyCaloriesIfNeeded)"}
+    R -- "Yes" --> S["Reset caloriesConsumedToday to 0, update lastResetDate, save database.json"]
+    R -- "No" --> J["Send composing presence"]
+    S --> J
     J --> K["Call Gemini (gemini-2.5-flash) via @google/generative-ai"]
     K --> L["Strip code fences and parse JSON (calories_detected, response_message)"]
     L --> M{"calories_detected > 0?"}
@@ -37,6 +41,19 @@ flowchart TD
     M -- "No" --> O["Skip calorie increment"]
     N --> P["Send response_message via sock.sendMessage"]
     O --> P
+```
+
+### Project Structure
+
+```text
+double-a-calorie/
+├── index.js                  # WhatsApp socket setup, onboarding flow, persistence, and Gemini prompt handler
+├── src/
+│   └── calorie-utils.js      # Pure BMR/TDEE target calculation and Asia/Jakarta daily calorie reset helpers
+├── test/
+│   └── calorie-utils.test.js # Unit tests using Node's built-in node:test and node:assert/strict
+├── package.json              # Scripts (start, test) and project dependencies
+└── .env.example              # Environment variable template for API_KEY
 ```
 
 Runtime files created locally (ignored by Git):
@@ -54,6 +71,7 @@ Runtime files created locally (ignored by Git):
 | Terminal QR Code | `qrcode-terminal` (`^0.12.0`) |
 | Configuration | `dotenv` (`^16.4.5`) |
 | Persistence | Local JSON file (`database.json`) |
+| Testing | Node.js built-in test runner (`node:test`, `node:assert/strict`) |
 
 ## Prerequisites & Local Setup
 
@@ -137,6 +155,22 @@ All bot prompts and replies are in **Bahasa Indonesia**.
    ```
 
    Non-food messages return `calories_detected: 0` so your stored calorie total is not incremented.
+
+## Testing
+
+Run the unit test suite using Node's built-in test runner (no extra test dependencies required):
+
+```bash
+npm test
+```
+
+You can also verify the entry-point syntax without starting the WhatsApp client:
+
+```bash
+node --check index.js
+```
+
+The suite in [`test/calorie-utils.test.js`](./test/calorie-utils.test.js) covers Mifflin-St Jeor BMR/TDEE target calculations for male (`L`) and female (`P`) profiles across activity levels and goals (`turun`, `jaga`, `naik`), `Asia/Jakarta` date formatting, and daily calorie reset behavior across day boundaries.
 
 ## Disclaimers
 

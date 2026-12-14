@@ -4,6 +4,11 @@ const {GoogleGenerativeAI} = require('@google/generative-ai');
 const qrcode = require('qrcode-terminal');
 const fs = require('fs');
 const path = require('path');
+const {
+    calculateTargetCalories,
+    getJakartaDateString,
+    resetDailyCaloriesIfNeeded
+} = require('./src/calorie-utils');
 
 const API_KEY = process.env.API_KEY;
 
@@ -27,23 +32,6 @@ function getDB() {
 
 function saveDB(data) {
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
-}
-
-function calculateTargetCalories(profile) {
-    let bmr = (10 * profile.weight) + (6.25 * profile.height) - (5 * profile.age);
-
-    if (profile.gender === 'L') bmr += 5;
-    else bmr -= 161;
-
-    let multiplier = 1.2;
-    if (profile.activity === 'sedang') multiplier = 1.55;
-    if (profile.activity === 'aktif') multiplier = 1.725;
-
-    let tdee = Math.round(bmr * multiplier);
-
-    if (profile.goal === 'turun') return tdee - 500;
-    if (profile.goal === 'naik') return tdee + 300;
-    return tdee;
 }
 
 async function msgToAIProcess(userName, msgUser, dataUser) {
@@ -149,6 +137,7 @@ async function handleOnboarding(sock, chatId, user, text) {
 
         const personalTarget = calculateTargetCalories(profile);
         profile.dailyCalorieTarget = personalTarget;
+        profile.lastResetDate = getJakartaDateString();
 
         saveDB(db);
 
@@ -207,6 +196,7 @@ async function connectToWhatsApp() {
                 name: pushName,
                 onboardingStep: 'ASK_WEIGHT',
                 caloriesConsumedToday: 0,
+                lastResetDate: getJakartaDateString(),
                 lastActive: new Date().toISOString()
             };
             saveDB(db);
@@ -219,6 +209,12 @@ async function connectToWhatsApp() {
         if (user.onboardingStep && user.onboardingStep !== 'DONE') {
             await handleOnboarding(sock, msg.key.remoteJid, senderId, textMessage);
             return;
+        }
+
+        if (resetDailyCaloriesIfNeeded(user)) {
+            user.lastActive = new Date().toISOString();
+            db.users[senderId] = user;
+            saveDB(db);
         }
 
         await sock.sendPresenceUpdate('composing', msg.key.remoteJid);
